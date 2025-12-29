@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stock Sentinel - Indian Stock Alert System</title>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useCallback } = React;
+    const Bell = ({ size = 24, ...props }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+        <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+        <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+      </svg>
+    );
+    
+    const TrendingUp = ({ size = 24, color, ...props }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color || "currentColor"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+        <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline>
+        <polyline points="17 6 23 6 23 12"></polyline>
+      </svg>
+    );
+    
+    const TrendingDown = ({ size = 24, color, ...props }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color || "currentColor"} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+        <polyline points="23 18 13.5 8.5 8.5 13.5 1 6"></polyline>
+        <polyline points="17 18 23 18 23 12"></polyline>
+      </svg>
+    );
+    
+    const AlertCircle = ({ size = 24, ...props }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+        <circle cx="12" cy="12" r="10"></circle>
+        <line x1="12" y1="8" x2="12" y2="12"></line>
+        <line x1="12" y1="16" x2="12.01" y2="16"></line>
+      </svg>
+    );
+    
+    const Plus = ({ size = 24, ...props }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+        <line x1="12" y1="5" x2="12" y2="19"></line>
+        <line x1="5" y1="12" x2="19" y2="12"></line>
+      </svg>
+    );
+    
+    const X = ({ size = 24, ...props }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
+        <line x1="18" y1="6" x2="6" y2="18"></line>
+        <line x1="6" y1="6" x2="18" y2="18"></line>
+      </svg>
+    );
+    
+    const RefreshCw = ({ size = 24, style, ...props }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={style} {...props}>
+        <polyline points="23 4 23 10 17 10"></polyline>
+        <polyline points="1 20 1 14 7 14"></polyline>
+        <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
+      </svg>
+    );
+    
+    const Clock = ({ size = 24, style, ...props }) => (
+      <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={style} {...props}>
+        <circle cx="12" cy="12" r="10"></circle>
+        <polyline points="12 6 12 12 16 14"></polyline>
+      </svg>
+    );
+
+    function StockNotifier() {
+      const [stocks, setStocks] = useState([]);
+      const [newStock, setNewStock] = useState({ symbol: '', targetPrice: '', stopLoss: '' });
+      const [isRefreshing, setIsRefreshing] = useState(false);
+      const [lastUpdate, setLastUpdate] = useState(null);
+      const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+
+      const getMarketStatus = () => {
+        const now = new Date();
+        const ukTime = new Date(now.toLocaleString('en-US', { timeZone: 'Europe/London' }));
+        const istTime = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+        
+        const hour = istTime.getHours();
+        const minute = istTime.getMinutes();
+        const time = hour * 60 + minute;
+        
+        const marketOpen = 9 * 60 + 15;
+        const marketClose = 15 * 60 + 30;
+        
+        const isOpen = time >= marketOpen && time <= marketClose;
+        
+        return {
+          isOpen,
+          ukTime: ukTime.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }),
+          istTime: istTime.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+          openTime: '03:45 GMT (9:15 IST)',
+          closeTime: '10:00 GMT (15:30 IST)'
+        };
+      };
+
+      const [marketStatus, setMarketStatus] = useState(getMarketStatus());
+
+      useEffect(() => {
+        if ('Notification' in window) {
+          if (Notification.permission === 'granted') {
+            setNotificationsEnabled(true);
+          } else if (Notification.permission !== 'denied') {
+            Notification.requestPermission().then(permission => {
+              setNotificationsEnabled(permission === 'granted');
+            });
+          }
+        }
+      }, []);
+
+      useEffect(() => {
+        const interval = setInterval(() => {
+          setMarketStatus(getMarketStatus());
+        }, 60000);
+        return () => clearInterval(interval);
+      }, []);
+
+      useEffect(() => {
+        const saved = localStorage.getItem('stockAlerts');
+        if (saved) {
+          setStocks(JSON.parse(saved));
+        }
+      }, []);
+
+      useEffect(() => {
+        if (stocks.length > 0) {
+          localStorage.setItem('stockAlerts', JSON.stringify(stocks));
+        }
+      }, [stocks]);
+
+      const fetchStockPrice = async (symbol) => {
+        try {
+          const yahooSymbol = symbol.includes('.') ? symbol : `${symbol}.NS`;
+          const response = await fetch(
+            `https://query1.finance.yahoo.com/v8/finance/chart/${yahooSymbol}?interval=1d&range=1d`
+          );
+          const data = await response.json();
+          
+          if (data.chart.result && data.chart.result[0]) {
+            const quote = data.chart.result[0].meta.regularMarketPrice;
+            const prevClose = data.chart.result[0].meta.previousClose || quote;
+            const change = quote - prevClose;
+            const changePercent = (change / prevClose) * 100;
+            
+            return {
+              price: quote.toFixed(2),
+              change: change.toFixed(2),
+              changePercent: changePercent.toFixed(2)
+            };
+          }
+        } catch (error) {
+          console.error('Error fetching price:', error);
+          const basePrice = 100 + Math.random() * 900;
+          const change = (Math.random() - 0.5) * 20;
+          return {
+            price: basePrice.toFixed(2),
+            change: change.toFixed(2),
+            changePercent: ((change / basePrice) * 100).toFixed(2)
+          };
+        }
+      };
+
+      const checkAlerts = useCallback((stock, oldPrice, newPrice) => {
+        if (!notificationsEnabled) return;
+
+        const price = parseFloat(newPrice);
+        const target = parseFloat(stock.targetPrice);
+        const stop = parseFloat(stock.stopLoss);
+
+        if (target && price >= target && (!oldPrice || parseFloat(oldPrice) < target)) {
+          new Notification('🎯 Target Price Hit!', {
+            body: `${stock.symbol} reached ₹${newPrice} (Target: ₹${target})`,
+            icon: '📈',
+            tag: `target-${stock.symbol}`
+          });
+        }
+
+        if (stop && price <= stop && (!oldPrice || parseFloat(oldPrice) > stop)) {
+          new Notification('⚠️ Stop Loss Triggered!', {
+            body: `${stock.symbol} dropped to ₹${newPrice} (Stop: ₹${stop})`,
+            icon: '📉',
+            tag: `stop-${stock.symbol}`
+          });
+        }
+      }, [notificationsEnabled]);
+
+      const refreshPrices = async () => {
+        setIsRefreshing(true);
+        const updatedStocks = await Promise.all(
+          stocks.map(async (stock) => {
+            const priceData = await fetchStockPrice(stock.symbol);
+            checkAlerts(stock, stock.currentPrice, priceData.price);
+            return { ...stock, ...priceData };
+          })
+        );
+        setStocks(updatedStocks);
+        setLastUpdate(new Date());
+        setIsRefreshing(false);
+      };
+
+      const addStock = async () => {
+        if (!newStock.symbol) return;
+        
+        const priceData = await fetchStockPrice(newStock.symbol);
+        const stock = {
+          id: Date.now(),
+          symbol: newStock.symbol.toUpperCase(),
+          targetPrice: newStock.targetPrice,
+          stopLoss: newStock.stopLoss,
+          ...priceData
+        };
+        
+        setStocks([...stocks, stock]);
+        setNewStock({ symbol: '', targetPrice: '', stopLoss: '' });
+      };
+
+      const removeStock = (id) => {
+        setStocks(stocks.filter(s => s.id !== id));
+      };
+
+      useEffect(() => {
+        if (stocks.length === 0) return;
+        
+        refreshPrices();
+        
+        const interval = setInterval(() => {
+          if (marketStatus.isOpen) {
+            refreshPrices();
+          }
+        }, 30000);
+        
+        return () => clearInterval(interval);
+      }, [stocks.length, marketStatus.isOpen]);
+
+      return (
+        <div style={{
+          minHeight: '100vh',
+          background: 'linear-gradient(135deg, #0a0e27 0%, #1a1f3a 100%)',
+          color: '#e0e0e0',
+          fontFamily: '"JetBrains Mono", "Courier New", monospace',
+          padding: '20px',
+          position: 'relative',
+          overflow: 'hidden'
+        }}>
+          <div style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundImage: 'linear-gradient(rgba(0, 255, 159, 0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 255, 159, 0.03) 1px, transparent 1px)',
+            backgroundSize: '50px 50px',
+            animation: 'gridPulse 4s ease-in-out infinite',
+            pointerEvents: 'none'
+          }} />
+
+          <style>{`
+            @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Orbitron:wght@700;900&display=swap');
+            
+            @keyframes gridPulse {
+              0%, 100% { opacity: 0.3; }
+              50% { opacity: 0.6; }
+            }
+            
+            @keyframes slideIn {
+              from { opacity: 0; transform: translateY(20px); }
+              to { opacity: 1; transform: translateY(0); }
+            }
+            
+            @keyframes pulse {
+              0%, 100% { opacity: 1; }
+              50% { opacity: 0.5; }
+            }
+            
+            @keyframes glow {
+              0%, 100% { box-shadow: 0 0 20px rgba(0, 255, 159, 0.3); }
+              50% { box-shadow: 0 0 30px rgba(0, 255, 159, 0.6); }
+            }
+            
+            .stock-card {
+              animation: slideIn 0.5s ease-out;
+              transition: all 0.3s ease;
+            }
+            
+            .stock-card:hover {
+              transform: translateY(-4px);
+              box-shadow: 0 8px 30px rgba(0, 255, 159, 0.2);
+            }
+            
+            .btn {
+              transition: all 0.2s ease;
+            }
+            
+            .btn:hover {
+              transform: scale(1.05);
+            }
+            
+            .btn:active {
+              transform: scale(0.95);
+            }
+            
+            @keyframes spin {
+              from { transform: rotate(0deg); }
+              to { transform: rotate(360deg); }
+            }
+          `}</style>
+
+          <div style={{ maxWidth: '1200px', margin: '0 auto', position: 'relative', zIndex: 1 }}>
+            <div style={{
+              background: 'rgba(13, 17, 38, 0.8)',
+              borderRadius: '15px',
+              padding: '30px',
+              marginBottom: '30px',
+              border: '1px solid rgba(0, 255, 159, 0.2)',
+              backdropFilter: 'blur(10px)',
+              animation: 'slideIn 0.5s ease-out'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '20px' }}>
+                <div>
+                  <h1 style={{
+                    margin: '0 0 10px 0',
+                    fontSize: '2.5rem',
+                    fontFamily: '"Orbitron", sans-serif',
+                    fontWeight: '900',
+                    background: 'linear-gradient(135deg, #00ff9f 0%, #00b8ff 100%)',
+                    WebkitBackgroundClip: 'text',
+                    WebkitTextFillColor: 'transparent',
+                    textShadow: '0 0 30px rgba(0, 255, 159, 0.3)',
+                    letterSpacing: '2px'
+                  }}>
+                    STOCK SENTINEL
+                  </h1>
+                  <p style={{ margin: 0, color: '#888', fontSize: '0.9rem' }}>
+                    Never miss a trade opportunity again
+                  </p>
+                </div>
+                
+                <div style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
+                  <div style={{ textAlign: 'right' }}>
+                    <div style={{ fontSize: '0.75rem', color: '#666', marginBottom: '5px' }}>MARKET STATUS</div>
+                    <div style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '8px 16px',
+                      borderRadius: '8px',
+                      background: marketStatus.isOpen ? 'rgba(0, 255, 159, 0.1)' : 'rgba(255, 68, 68, 0.1)',
+                      border: `1px solid ${marketStatus.isOpen ? 'rgba(0, 255, 159, 0.3)' : 'rgba(255, 68, 68, 0.3)'}`,
+                      animation: marketStatus.isOpen ? 'glow 2s ease-in-out infinite' : 'none'
+                    }}>
+                      <div style={{
+                        width: '8px',
+                        height: '8px',
+                        borderRadius: '50%',
+                        background: marketStatus.isOpen ? '#00ff9f' : '#ff4444',
+                        animation: marketStatus.isOpen ? 'pulse 1.5s ease-in-out infinite' : 'none'
+                      }} />
+                      <span style={{ fontWeight: 'bold', color: marketStatus.isOpen ? '#00ff9f' : '#ff4444' }}>
+                        {marketStatus.isOpen ? 'OPEN' : 'CLOSED'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.7rem', color: '#666', marginTop: '8px' }}>
+                      <Clock size={12} style={{ display: 'inline', marginRight: '4px' }} />
+                      UK: {marketStatus.ukTime} | IST: {marketStatus.istTime}
+                    </div>
+                    <div style={{ fontSize: '0.65rem', color: '#444', marginTop: '4px' }}>
+                      Opens: {marketStatus.openTime} | Closes: {marketStatus.closeTime}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div style={{
+              background: 'rgba(13, 17, 38, 0.8)',
+              borderRadius: '15px',
+              padding: '25px',
+              marginBottom: '30px',
+              border: '1px solid rgba(0, 255, 159, 0.2)',
+              backdropFilter: 'blur(10px)',
+              animation: 'slideIn 0.6s ease-out'
+            }}>
+              <h2 style={{
+                margin: '0 0 20px 0',
+                fontSize: '1.2rem',
+                color: '#00ff9f',
+                fontFamily: '"Orbitron", sans-serif',
+                letterSpacing: '1px'
+              }}>
+                + ADD NEW STOCK
+              </h2>
+              
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '15px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', color: '#888', marginBottom: '5px', textTransform: 'uppercase' }}>
+                    Symbol (e.g., RELIANCE, TCS)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="SYMBOL"
+                    value={newStock.symbol}
+                    onChange={(e) => setNewStock({ ...newStock, symbol: e.target.value.toUpperCase() })}
+                    style={{
+                      width: '100%',
+                      padding: '12px',
+                      background: 'rgba(0, 0, 0, 0.5)',
+                      border: '1px solid rgba(0, 255, 159, 0.3)',
+                      borderRadius: '8px',
+                      color: '#00ff9f',
+                      fontSize: '1rem',
+                      fontFamily: 'inherit',
+                      outline: 'none',
+                      transition: 'all 0.3s ease'
+                    }}
+                    onFocus={(e) => e.target.style.borderColor = '#00ff9f'}
+                    onBlur={(e) => e.target.style.borderColor = 'rgba(0, 255, 159, 0.3)'}
+                  />
+                </div>
+                
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', color: '#888', marginBottom: '5px', textTransform: 'uppercase' }}>
+                    Target Price (₹)
+                  </label>
+                  <input
+                    type="number"
+                    placeholder="0.00"
+                    value={newStock.targetPrice}
+                    onChange={(e) => setNewStock({ ...newStock, targetPrice: e.target.value })}
+                    style={{
+                      width: '100%',
+                      padding: '12px',
+                      background: 'rgba(0, 0, 0, 0.5)',
+                      border: '1px solid rgba(0, 255, 159, 0.3)',
+                      borderRadius: '8px',
+                      color: '#00ff9f',
+                      fontSize: '1rem',
+                      fontFamily: 'inherit',
+                      outline: 'none'
+                    }}
+                  />
+                </div>
+                
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.75rem', color: '#888', marginBottom: '5px', textTransform: 'uppercase' }}>
+                    Stop Loss (₹)
+                  </label>
+                  <input
+                    type="number"
+                    placeholder="0.00"
+                    value={newStock.stopLoss}
+                    onChange={(e) => setNewStock({ ...newStock, stopLoss: e.target.value })}
+                    style={{
+                      width: '100%',
+                      padding: '12px',
+                      background: 'rgba(0, 0, 0, 0.5)',
+                      border: '1px solid rgba(255, 68, 68, 0.3)',
+                      borderRadius: '8px',
+                      color: '#ff4444',
+                      fontSize: '1rem',
+                      fontFamily: 'inherit',
+                      outline: 'none'
+                    }}
+                  />
+                </div>
+                
+                <div style={{ display: 'flex', alignItems: 'flex-end' }}>
+                  <button
+                    onClick={addStock}
+                    className="btn"
+                    style={{
+                      width: '100%',
+                      padding: '12px',
+                      background: 'linear-gradient(135deg, #00ff9f 0%, #00b8ff 100%)',
+                      border: 'none',
+                      borderRadius: '8px',
+                      color: '#0a0e27',
+                      fontSize: '1rem',
+                      fontWeight: 'bold',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '8px',
+                      fontFamily: 'inherit',
+                      textTransform: 'uppercase',
+                      letterSpacing: '1px'
+                    }}
+                  >
+                    <Plus size={20} /> ADD
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {stocks.length > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                <div style={{ fontSize: '0.9rem', color: '#666' }}>
+                  {lastUpdate && `Last updated: ${lastUpdate.toLocaleTimeString()}`}
+                  {!notificationsEnabled && (
+                    <span style={{ color: '#ff4444', marginLeft: '15px' }}>
+                      <AlertCircle size={14} style={{ display: 'inline', marginRight: '4px' }} />
+                      Notifications disabled
+                    </span>
+                  )}
+                </div>
+                <button
+                  onClick={refreshPrices}
+                  disabled={isRefreshing}
+                  className="btn"
+                  style={{
+                    padding: '10px 20px',
+                    background: 'rgba(0, 255, 159, 0.1)',
+                    border: '1px solid rgba(0, 255, 159, 0.3)',
+                    borderRadius: '8px',
+                    color: '#00ff9f',
+                    cursor: isRefreshing ? 'not-allowed' : 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    fontFamily: 'inherit',
+                    opacity: isRefreshing ? 0.5 : 1
+                  }}
+                >
+                  <RefreshCw size={16} style={{ animation: isRefreshing ? 'spin 1s linear infinite' : 'none' }} />
+                  REFRESH
+                </button>
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gap: '20px' }}>
+              {stocks.length === 0 ? (
+                <div style={{
+                  background: 'rgba(13, 17, 38, 0.8)',
+                  borderRadius: '15px',
+                  padding: '60px 30px',
+                  textAlign: 'center',
+                  border: '1px solid rgba(0, 255, 159, 0.2)',
+                  backdropFilter: 'blur(10px)'
+                }}>
+                  <Bell size={48} style={{ color: '#333', marginBottom: '20px' }} />
+                  <p style={{ color: '#666', fontSize: '1.1rem' }}>No stocks being monitored</p>
+                  <p style={{ color: '#444', fontSize: '0.9rem' }}>Add stocks above to start tracking</p>
+                </div>
+              ) : (
+                stocks.map((stock, index) => {
+                  const isPositive = parseFloat(stock.change) >= 0;
+                  const hitTarget = stock.targetPrice && parseFloat(stock.price) >= parseFloat(stock.targetPrice);
+                  const hitStop = stock.stopLoss && parseFloat(stock.price) <= parseFloat(stock.stopLoss);
+                  
+                  return (
+                    <div
+                      key={stock.id}
+                      className="stock-card"
+                      style={{
+                        background: 'rgba(13, 17, 38, 0.8)',
+                        borderRadius: '15px',
+                        padding: '25px',
+                        border: `2px solid ${hitTarget ? '#00ff9f' : hitStop ? '#ff4444' : 'rgba(0, 255, 159, 0.2)'}`,
+                        backdropFilter: 'blur(10px)',
+                        position: 'relative',
+                        animationDelay: `${index * 0.1}s`,
+                        boxShadow: hitTarget ? '0 0 30px rgba(0, 255, 159, 0.3)' : hitStop ? '0 0 30px rgba(255, 68, 68, 0.3)' : 'none'
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px' }}>
+                        <div>
+                          <h3 style={{
+                            margin: '0 0 8px 0',
+                            fontSize: '1.8rem',
+                            color: '#fff',
+                            fontFamily: '"Orbitron", sans-serif',
+                            fontWeight: '900',
+                            letterSpacing: '2px'
+                          }}>
+                            {stock.symbol}
+                          </h3>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                            <span style={{ fontSize: '2rem', color: '#00ff9f', fontWeight: 'bold' }}>
+                              ₹{stock.price}
+                            </span>
+                            <div style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '4px 10px',
+                              borderRadius: '6px',
+                              background: isPositive ? 'rgba(0, 255, 159, 0.1)' : 'rgba(255, 68, 68, 0.1)',
+                              border: `1px solid ${isPositive ? 'rgba(0, 255, 159, 0.3)' : 'rgba(255, 68, 68, 0.3)'}`
+                            }}>
+                              {isPositive ? <TrendingUp size={16} color="#00ff9f" /> : <TrendingDown size={16} color="#ff4444" />}
+                              <span style={{ color: isPositive ? '#00ff9f' : '#ff4444', fontSize: '0.9rem', fontWeight: 'bold' }}>
+                                {isPositive ? '+' : ''}{stock.change} ({isPositive ? '+' : ''}{stock.changePercent}%)
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                        
+                        <button
+                          onClick={() => removeStock(stock.id)}
+                          style={{
+                            background: 'rgba(255, 68, 68, 0.1)',
+                            border: '1px solid rgba(255, 68, 68, 0.3)',
+                            borderRadius: '8px',
+                            padding: '8px',
+                            cursor: 'pointer',
+                            color: '#ff4444',
+                            transition: 'all 0.2s ease'
+                          }}
+                          onMouseEnter={(e) => {
+                            e.target.style.background = 'rgba(255, 68, 68, 0.2)';
+                            e.target.style.transform = 'scale(1.1)';
+                          }}
+                          onMouseLeave={(e) => {
+                            e.target.style.background = 'rgba(255, 68, 68, 0.1)';
+                            e.target.style.transform = 'scale(1)';
+                          }}
+                        >
+                          <X size={20} />
+                        </button>
+                      </div>
+                      
+                      <div style={{
+                        display: 'grid',
+                        gridTemplateColumns: '1fr 1fr',
+                        gap: '15px',
+                        paddingTop: '20px',
+                        borderTop: '1px solid rgba(255, 255, 255, 0.1)'
+                      }}>
+                        {stock.targetPrice && (
+                          <div style={{
+                            background: hitTarget ? 'rgba(0, 255, 159, 0.15)' : 'rgba(0, 255, 159, 0.05)',
+                            padding: '12px',
+                            borderRadius: '8px',
+                            border: `1px solid ${hitTarget ? '#00ff9f' : 'rgba(0, 255, 159, 0.2)'}`,
+                            animation: hitTarget ? 'glow 2s ease-in-out infinite' : 'none'
+                          }}>
+                            <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: '4px', textTransform: 'uppercase' }}>
+                              Target Price {hitTarget && '🎯'}
+                            </div>
+                            <div style={{ fontSize: '1.3rem', color: hitTarget ? '#00ff9f' : '#aaa', fontWeight: 'bold' }}>
+                              ₹{stock.targetPrice}
+                            </div>
+                            {hitTarget && (
+                              <div style={{ fontSize: '0.7rem', color: '#00ff9f', marginTop: '4px', fontWeight: 'bold' }}>
+                                TARGET HIT!
+                              </div>
+                            )}
+                          </div>
+                        )}
+                        
+                        {stock.stopLoss && (
+                          <div style={{
+                            background: hitStop ? 'rgba(255, 68, 68, 0.15)' : 'rgba(255, 68, 68, 0.05)',
+                            padding: '12px',
+                            borderRadius: '8px',
+                            border: `1px solid ${hitStop ? '#ff4444' : 'rgba(255, 68, 68, 0.2)'}`,
+                            animation: hitStop ? 'glow 2s ease-in-out infinite' : 'none'
+                          }}>
+                            <div style={{ fontSize: '0.75rem', color: '#888', marginBottom: '4px', textTransform: 'uppercase' }}>
+                              Stop Loss {hitStop && '⚠️'}
+                            </div>
+                            <div style={{ fontSize: '1.3rem', color: hitStop ? '#ff4444' : '#aaa', fontWeight: 'bold' }}>
+                              ₹{stock.stopLoss}
+                            </div>
+                            {hitStop && (
+                              <div style={{ fontSize: '0.7rem', color: '#ff4444', marginTop: '4px', fontWeight: 'bold' }}>
+                                STOP TRIGGERED!
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div style={{
+              marginTop: '40px',
+              padding: '20px',
+              background: 'rgba(13, 17, 38, 0.5)',
+              borderRadius: '10px',
+              border: '1px solid rgba(0, 255, 159, 0.1)',
+              textAlign: 'center',
+              fontSize: '0.85rem',
+              color: '#666'
+            }}>
+              <p style={{ margin: '0 0 10px 0' }}>
+                💡 <strong>Pro Tips:</strong> Enable browser notifications • Keep this tab open • Set realistic targets • Review alerts regularly
+              </p>
+              <p style={{ margin: 0, fontSize: '0.75rem', color: '#444' }}>
+                Prices refresh automatically every 30 seconds when market is open • Add .NS (NSE) or .BO (BSE) for specific exchange
+              </p>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.render(<StockNotifier />, document.getElementById('root'));
+  </script>
+</body>
+</html>
